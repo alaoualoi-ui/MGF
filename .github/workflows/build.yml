@@ -39,3 +39,4 @@ jobs:
           name: MGF-IPA
           path: MGF.ipa
 # trigger build
+# retry macos-15 capacity
