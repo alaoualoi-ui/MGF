@@ -281,4 +281,3 @@ struct ContentView: View {
             .navigationTitle("MGF Helper")
         }
     }
-}
