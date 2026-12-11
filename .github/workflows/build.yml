@@ -2,42 +2,33 @@
 name: Build MGF IPA
 
 on:
-  push:
-    branches: ["main"]
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 permissions:
   contents: read
 
-concurrency:
-  group: mgf-ipa-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
-    name: Build iOS IPA
     runs-on: macos-15
     timeout-minutes: 45
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Check Xcode
+      - name: Select Xcode
         run: xcodebuild -version
 
       - name: Install XcodeGen
-        run: |
-          if ! command -v xcodegen >/dev/null 2>&1; then
-            brew install xcodegen
-          fi
+        run: brew install xcodegen
 
-      - name: Generate Xcode project
-        run: |
-          xcodegen generate
-          test -d MGF.xcodeproj
+      - name: Generate project
+        run: xcodegen generate
 
-      - name: Build unsigned app
+      - name: Build MGF
         run: |
           xcodebuild \
             -project MGF.xcodeproj \
@@ -46,21 +37,12 @@ jobs:
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
+            CODE_SIGNING_ALLOWED=NO
 
-      - name: Create IPA
+      - name: Package IPA
         run: |
-          APP_PATH="$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' -print -quit)"
-
-          if [ -z "$APP_PATH" ]; then
-            echo "App not found"
-            exit 1
-          fi
-
-          mkdir -p Payload
-          cp -R "$APP_PATH" Payload/
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/MGF.app Payload/
           zip -r MGF.ipa Payload
 
       - name: Upload IPA
@@ -68,4 +50,3 @@ jobs:
         with:
           name: MGF-IPA
           path: MGF.ipa
-          if-no-files-found: error
