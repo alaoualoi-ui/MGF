@@ -38,7 +38,7 @@ jobs:
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNIDENTITY=""
+            CODE_SIGN_IDENTITY=""
 
           mkdir -p Payload
           cp -r build/Build/Products/Release-iphoneos/MGF.app Payload/
