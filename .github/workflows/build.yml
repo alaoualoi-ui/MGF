@@ -1,9 +1,13 @@
+
 name: Build MGF IPA
 
 on:
   push:
-    branches: [ "main" ]
+    branches: ["main"]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: mgf-ipa-${{ github.ref }}
@@ -11,41 +15,57 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-14
-    timeout-minutes: 30
+    name: Build iOS IPA
+    runs-on: macos-15
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check Xcode and environment
-        run: |
-          xcodebuild -version
-          sw_vers
+      - name: Check Xcode
+        run: xcodebuild -version
 
-      - name: Install xcodegen
-        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
 
       - name: Generate Xcode project
-        run: xcodegen generate
-
-      - name: Build unsigned IPA
         run: |
-          xcodebuild -project MGF.xcodeproj \
+          xcodegen generate
+          test -d MGF.xcodeproj
+
+      - name: Build unsigned app
+        run: |
+          xcodebuild \
+            -project MGF.xcodeproj \
             -scheme MGF \
             -configuration Release \
             -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
 
+      - name: Create IPA
+        run: |
+          APP_PATH="$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' -print -quit)"
+
+          if [ -z "$APP_PATH" ]; then
+            echo "App not found"
+            exit 1
+          fi
+
           mkdir -p Payload
-          cp -r build/Build/Products/Release-iphoneos/MGF.app Payload/
+          cp -R "$APP_PATH" Payload/
           zip -r MGF.ipa Payload
 
-      - name: Upload IPA artifact
+      - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
           name: MGF-IPA
           path: MGF.ipa
+          if-no-files-found: error
