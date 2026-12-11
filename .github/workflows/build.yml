@@ -38,3 +38,4 @@ jobs:
         with:
           name: MGF-IPA
           path: MGF.ipa
+# trigger build
