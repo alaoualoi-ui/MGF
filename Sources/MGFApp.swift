@@ -17,12 +17,12 @@ class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelega
     @Published var isPiPActive = false
     @Published var canStartPiP = false
     @Published var statusMessage = "MGF جاهز"
-    @Published var targetDistance: Int = 7
+    @Published var targetDistance = 7
     @Published var rollsHistory: [Int] = []
     @Published var customNote = ""
 
     private var pipController: AVPictureInPictureController?
-    private var playerLayer: AVSampleBufferDisplayLayer?
+    var playerLayer: AVSampleBufferDisplayLayer?
     private var timer: Timer?
     private var pipObservation: NSKeyValueObservation?
 
@@ -32,7 +32,7 @@ class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelega
         setupPiP()
     }
 
-    func setupAudioSession() {
+    private func setupAudioSession() {
         do {
             try AVAudioSession.sharedInstance().setCategory(
                 .playback,
@@ -45,9 +45,9 @@ class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelega
         }
     }
 
-    func setupPiP() {
+    private func setupPiP() {
         guard AVPictureInPictureController.isPictureInPictureSupported() else {
-            statusMessage = "هذا الجهاز لا يدعم PiP"
+            statusMessage = "الجهاز لا يدعم PiP"
             return
         }
 
@@ -106,7 +106,7 @@ class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelega
         rollsHistory.removeAll()
     }
 
-    func startRenderingFrames() {
+    private func startRenderingFrames() {
         timer?.invalidate()
 
         timer = Timer.scheduledTimer(
@@ -117,7 +117,7 @@ class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelega
         }
     }
 
-    func renderCurrentFrame() {
+    private func renderCurrentFrame() {
         guard let layer = playerLayer else { return }
 
         let image = renderBoardImage()
@@ -129,7 +129,7 @@ class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelega
             kCVPixelBufferIOSurfacePropertiesKey as String: [:]
         ]
 
-        let status = CVPixelBufferCreate(
+        let result = CVPixelBufferCreate(
             kCFAllocatorDefault,
             Int(image.size.width),
             Int(image.size.height),
@@ -138,14 +138,14 @@ class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelega
             &pixelBuffer
         )
 
-        guard status == kCVReturnSuccess,
+        guard result == kCVReturnSuccess,
               let buffer = pixelBuffer,
-              let cgImage = image.cgImage
-        else {
+              let cgImage = image.cgImage else {
             return
         }
 
         CVPixelBufferLockBaseAddress(buffer, [])
+
         if let context = CGContext(
             data: CVPixelBufferGetBaseAddress(buffer),
             width: CVPixelBufferGetWidth(buffer),
@@ -165,9 +165,11 @@ class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelega
                 )
             )
         }
+
         CVPixelBufferUnlockBaseAddress(buffer, [])
 
         var formatDescription: CMVideoFormatDescription?
+
         CMVideoFormatDescriptionCreateForImageBuffer(
             allocator: kCFAllocatorDefault,
             imageBuffer: buffer,
@@ -178,11 +180,15 @@ class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelega
 
         var timing = CMSampleTimingInfo(
             duration: CMTime(value: 1, timescale: 2),
-            presentationTimeStamp: CMTime(seconds: CACurrentMediaTime(), preferredTimescale: 600),
+            presentationTimeStamp: CMTime(
+                seconds: CACurrentMediaTime(),
+                preferredTimescale: 600
+            ),
             decodeTimeStamp: .invalid
         )
 
         var sampleBuffer: CMSampleBuffer?
+
         CMSampleBufferCreateReadyWithImageBuffer(
             allocator: kCFAllocatorDefault,
             imageBuffer: buffer,
@@ -196,7 +202,7 @@ class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelega
         }
     }
 
-    func renderBoardImage() -> UIImage {
+    private func renderBoardImage() -> UIImage {
         let size = CGSize(width: 600, height: 400)
         let renderer = UIGraphicsImageRenderer(size: size)
 
@@ -204,33 +210,45 @@ class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelega
             UIColor(red: 0.03, green: 0.05, blue: 0.09, alpha: 1).setFill()
             context.fill(CGRect(origin: .zero, size: size))
 
-            let title = "MGF MONOPOLY HELPER"
             let titleAttributes: [NSAttributedString.Key: Any] = [
                 .font: UIFont.boldSystemFont(ofSize: 30),
                 .foregroundColor: UIColor.systemBlue
             ]
-            title.draw(at: CGPoint(x: 25, y: 20), withAttributes: titleAttributes)
 
-            let distance = "Target Distance: \(targetDistance)"
+            "MGF MONOPOLY HELPER".draw(
+                at: CGPoint(x: 25, y: 20),
+                withAttributes: titleAttributes
+            )
+
             let distanceAttributes: [NSAttributedString.Key: Any] = [
                 .font: UIFont.boldSystemFont(ofSize: 26),
                 .foregroundColor: UIColor.white
             ]
-            distance.draw(at: CGPoint(x: 25, y: 90), withAttributes: distanceAttributes)
 
-            let rolls = "Dice History: \(rollsHistory.map(String.init).joined(separator: ", "))"
+            "Target Distance: \(targetDistance)".draw(
+                at: CGPoint(x: 25, y: 90),
+                withAttributes: distanceAttributes
+            )
+
             let rollAttributes: [NSAttributedString.Key: Any] = [
                 .font: UIFont.systemFont(ofSize: 22),
                 .foregroundColor: UIColor.systemYellow
             ]
-            rolls.draw(at: CGPoint(x: 25, y: 150), withAttributes: rollAttributes)
+
+            "Dice History: \(rollsHistory.map(String.init).joined(separator: ", "))".draw(
+                at: CGPoint(x: 25, y: 150),
+                withAttributes: rollAttributes
+            )
 
             let note = customNote.isEmpty ? "MGF Ready" : customNote
-            let noteAttributes: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: 20),
-                .foregroundColor: UIColor.white
-            ]
-            note.draw(at: CGPoint(x: 25, y: 230), withAttributes: noteAttributes)
+
+            note.draw(
+                at: CGPoint(x: 25, y: 230),
+                withAttributes: [
+                    .font: UIFont.systemFont(ofSize: 20),
+                    .foregroundColor: UIColor.white
+                ]
+            )
 
             "SHUAIB IPA © 2026".draw(
                 at: CGPoint(x: 25, y: 340),
@@ -355,13 +373,17 @@ struct ContentView: View {
                 Button {
                     manager.togglePiP()
                 } label: {
-                    Text(manager.isPiPActive ? "إيقاف النافذة العائمة" : "تشغيل النافذة العائمة")
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Color.blue)
-                        .cornerRadius(12)
+                    Text(
+                        manager.isPiPActive
+                        ? "إيقاف النافذة العائمة"
+                        : "تشغيل النافذة العائمة"
+                    )
+                    .font(.headline)
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .background(Color.blue)
+                    .cornerRadius(12)
                 }
 
                 Text(manager.statusMessage)
