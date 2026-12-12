@@ -80,20 +80,34 @@ class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelega
         startRenderingFrames()
     }
 
-    func togglePiP() {
-        guard let controller = pipController else {
-            statusMessage = "PiP غير جاهز"
+
+func togglePiP() {
+    guard let controller = pipController else {
+        statusMessage = "PiP غير جاهز"
+        return
+    }
+
+    if controller.isPictureInPictureActive {
+        controller.stopPictureInPicture()
+        statusMessage = "تم إيقاف النافذة العائمة"
+        return
+    }
+
+    statusMessage = "جاري تجهيز النافذة العائمة..."
+
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+        guard let controller = self.pipController else {
+            self.statusMessage = "PiP غير جاهز"
             return
         }
 
-        if controller.isPictureInPictureActive {
-            controller.stopPictureInPicture()
-        } else if controller.isPictureInPicturePossible {
+        if controller.isPictureInPicturePossible {
             controller.startPictureInPicture()
         } else {
-            statusMessage = "انتظر قليلاً ثم حاول مرة ثانية"
+            self.statusMessage = "مصدر العرض غير جاهز، حاول مرة أخرى"
         }
     }
+}
 
     func addRoll(_ value: Int) {
         rollsHistory.insert(value, at: 0)
