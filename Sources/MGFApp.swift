@@ -20,9 +20,9 @@ struct MGFApp: App {
 
 // MARK: - PIP MANAGER
 
-class PiPManager: NSObject, ObservableObject,
-                  AVPictureInPictureControllerDelegate,
-                  AVPictureInPictureSampleBufferPlaybackDelegate {
+final class PiPManager: NSObject, ObservableObject,
+    AVPictureInPictureControllerDelegate,
+    AVPictureInPictureSampleBufferPlaybackDelegate {
 
     @Published var isPiPActive = false
     @Published var canStartPiP = false
@@ -36,17 +36,8 @@ class PiPManager: NSObject, ObservableObject,
 
     @Published var showNextRolls = true
     @Published var showRollNumber = false
-    @Published var godView = false
-    @Published var advanceConsole = false
 
-    @Published var stealthMode = false
-    @Published var disableAutoRoll = false
-    @Published var skipRailRoad = false
-    @Published var prisonBreak = false
-    @Published var fortuneTeller = false
-    @Published var blessedTycoon = false
-
-    var playerLayer: AVSampleBufferDisplayLayer?
+    let playerLayer = AVSampleBufferDisplayLayer()
 
     private var pipController: AVPictureInPictureController?
     private var timer: Timer?
@@ -58,9 +49,10 @@ class PiPManager: NSObject, ObservableObject,
     override init() {
         super.init()
 
+        playerLayer.videoGravity = .resizeAspect
+
         setupAudioSession()
         setupPiP()
-        startRenderingFrames()
     }
 
     // MARK: AUDIO
@@ -74,7 +66,6 @@ class PiPManager: NSObject, ObservableObject,
             )
 
             try AVAudioSession.sharedInstance().setActive(true)
-
         } catch {
             statusMessage = "خطأ في إعداد الصوت"
         }
@@ -83,21 +74,13 @@ class PiPManager: NSObject, ObservableObject,
     // MARK: PIP SETUP
 
     private func setupPiP() {
-
-        guard AVPictureInPictureController
-            .isPictureInPictureSupported() else {
-
+        guard AVPictureInPictureController.isPictureInPictureSupported() else {
             statusMessage = "الجهاز لا يدعم PiP"
             return
         }
 
-        let layer = AVSampleBufferDisplayLayer()
-
-        layer.videoGravity = .resizeAspect
-        playerLayer = layer
-
         let source = AVPictureInPictureController.ContentSource(
-            sampleBufferDisplayLayer: layer,
+            sampleBufferDisplayLayer: playerLayer,
             playbackDelegate: self
         )
 
@@ -105,10 +88,10 @@ class PiPManager: NSObject, ObservableObject,
             contentSource: source
         )
 
-        pipController = controller
         controller.delegate = self
-
         controller.canStartPictureInPictureAutomaticallyFromInline = false
+
+        pipController = controller
 
         pipObservation = controller.observe(
             \.isPictureInPicturePossible,
@@ -116,16 +99,19 @@ class PiPManager: NSObject, ObservableObject,
         ) { [weak self] controller, _ in
 
             DispatchQueue.main.async {
-                self?.canStartPiP =
-                    controller.isPictureInPicturePossible
+                guard let self = self else { return }
+
+                self.canStartPiP = controller.isPictureInPicturePossible
+                self.checkPiPReadiness()
             }
         }
+
+        startRenderingFrames()
     }
 
-    // MARK: START PIP
+    // MARK: START / STOP
 
     func togglePiP() {
-
         guard let controller = pipController else {
             statusMessage = "PiP غير متاح"
             return
@@ -137,46 +123,24 @@ class PiPManager: NSObject, ObservableObject,
             return
         }
 
-        guard AVPictureInPictureController
-            .isPictureInPictureSupported() else {
-
+        guard AVPictureInPictureController.isPictureInPictureSupported() else {
             statusMessage = "PiP غير مدعوم"
             return
         }
 
         pendingPiPStart = true
-        statusMessage = "جاري تجهيز مصدر العرض..."
+        statusMessage = "جاري تجهيز النافذة..."
 
-        playerLayer?.flush()
-
+        playerLayer.flush()
         renderCurrentFrame()
 
-        DispatchQueue.main.asyncAfter(
-            deadline: .now() + 8
-        ) { [weak self] in
-
-            guard let self = self,
-                  self.pendingPiPStart else {
-                return
-            }
-
-            self.pendingPiPStart = false
-
-            if !controller.isPictureInPictureActive {
-                self.statusMessage =
-                    "مصدر العرض لم يصبح جاهزاً. تحقق من إعدادات PiP."
-            }
-        }
+        checkPiPReadiness()
     }
 
     private func checkPiPReadiness() {
-
         guard pendingPiPStart,
-              let controller = pipController else {
-            return
-        }
-
-        guard controller.isPictureInPicturePossible else {
+              let controller = pipController,
+              controller.isPictureInPicturePossible else {
             return
         }
 
@@ -186,15 +150,23 @@ class PiPManager: NSObject, ObservableObject,
         controller.startPictureInPicture()
     }
 
-    // MARK: ROLLS
+    // MARK: DICE CALCULATOR
+
+    var estimatedRolls: Int {
+        let distance = max(0, targetDistance)
+        return Int(ceil(Double(distance) / 6.0))
+    }
 
     func addRoll(_ value: Int) {
+        guard (1...6).contains(value) else { return }
 
         rollsHistory.insert(value, at: 0)
 
         if rollsHistory.count > 20 {
             rollsHistory.removeLast()
         }
+
+        targetDistance = max(0, targetDistance - value)
 
         renderCurrentFrame()
     }
@@ -204,23 +176,22 @@ class PiPManager: NSObject, ObservableObject,
         renderCurrentFrame()
     }
 
-    // MARK: VIDEO FRAMES
+    // MARK: FRAME TIMER
 
     private func startRenderingFrames() {
-
         timer?.invalidate()
 
         timer = Timer.scheduledTimer(
             withTimeInterval: 0.5,
             repeats: true
         ) { [weak self] _ in
-
             self?.renderCurrentFrame()
         }
     }
 
-    private func renderCurrentFrame() {
+    // MARK: RENDER FRAME
 
+    private func renderCurrentFrame() {
         guard Thread.isMainThread else {
             DispatchQueue.main.async { [weak self] in
                 self?.renderCurrentFrame()
@@ -228,19 +199,17 @@ class PiPManager: NSObject, ObservableObject,
             return
         }
 
-        guard let layer = playerLayer else {
-            return
+        if playerLayer.status == .failed {
+            playerLayer.flush()
         }
 
-        if layer.status == .failed {
-            layer.flush()
-        }
-
-        guard layer.isReadyForMoreMediaData else {
+        guard playerLayer.isReadyForMoreMediaData else {
             return
         }
 
         let image = renderBoardImage()
+
+        guard let cgImage = image.cgImage else { return }
 
         var pixelBuffer: CVPixelBuffer?
 
@@ -252,22 +221,25 @@ class PiPManager: NSObject, ObservableObject,
 
         let result = CVPixelBufferCreate(
             kCFAllocatorDefault,
-            Int(image.size.width),
-            Int(image.size.height),
+            cgImage.width,
+            cgImage.height,
             kCVPixelFormatType_32BGRA,
             attributes as CFDictionary,
             &pixelBuffer
         )
 
         guard result == kCVReturnSuccess,
-              let buffer = pixelBuffer,
-              let cgImage = image.cgImage else {
+              let buffer = pixelBuffer else {
             return
         }
 
         CVPixelBufferLockBaseAddress(buffer, [])
 
-        if let context = CGContext(
+        defer {
+            CVPixelBufferUnlockBaseAddress(buffer, [])
+        }
+
+        guard let context = CGContext(
             data: CVPixelBufferGetBaseAddress(buffer),
             width: CVPixelBufferGetWidth(buffer),
             height: CVPixelBufferGetHeight(buffer),
@@ -277,29 +249,27 @@ class PiPManager: NSObject, ObservableObject,
             bitmapInfo:
                 CGImageAlphaInfo.premultipliedFirst.rawValue |
                 CGBitmapInfo.byteOrder32Little.rawValue
-        ) {
-
-            context.draw(
-                cgImage,
-                in: CGRect(
-                    x: 0,
-                    y: 0,
-                    width: image.size.width,
-                    height: image.size.height
-                )
-            )
+        ) else {
+            return
         }
 
-        CVPixelBufferUnlockBaseAddress(buffer, [])
+        context.draw(
+            cgImage,
+            in: CGRect(
+                x: 0,
+                y: 0,
+                width: cgImage.width,
+                height: cgImage.height
+            )
+        )
 
         var format: CMVideoFormatDescription?
 
-        let formatResult =
-            CMVideoFormatDescriptionCreateForImageBuffer(
-                allocator: kCFAllocatorDefault,
-                imageBuffer: buffer,
-                formatDescriptionOut: &format
-            )
+        let formatResult = CMVideoFormatDescriptionCreateForImageBuffer(
+            allocator: kCFAllocatorDefault,
+            imageBuffer: buffer,
+            formatDescriptionOut: &format
+        )
 
         guard formatResult == noErr,
               let format = format else {
@@ -309,8 +279,8 @@ class PiPManager: NSObject, ObservableObject,
         frameCounter += 1
 
         let presentationTime = CMTime(
-            seconds: CACurrentMediaTime(),
-            preferredTimescale: 600
+            value: frameCounter,
+            timescale: 2
         )
 
         var timing = CMSampleTimingInfo(
@@ -321,29 +291,27 @@ class PiPManager: NSObject, ObservableObject,
 
         var sampleBuffer: CMSampleBuffer?
 
-        let sampleResult =
-            CMSampleBufferCreateReadyWithImageBuffer(
-                allocator: kCFAllocatorDefault,
-                imageBuffer: buffer,
-                formatDescription: format,
-                sampleTiming: &timing,
-                sampleBufferOut: &sampleBuffer
-            )
+        let sampleResult = CMSampleBufferCreateReadyWithImageBuffer(
+            allocator: kCFAllocatorDefault,
+            imageBuffer: buffer,
+            formatDescription: format,
+            sampleTiming: &timing,
+            sampleBufferOut: &sampleBuffer
+        )
 
         guard sampleResult == noErr,
               let sample = sampleBuffer else {
             return
         }
 
-        layer.enqueue(sample)
+        playerLayer.enqueue(sample)
 
         checkPiPReadiness()
     }
 
-    // MARK: PIP DISPLAY IMAGE
+    // MARK: DISPLAY IMAGE
 
     private func renderBoardImage() -> UIImage {
-
         let size = CGSize(width: 640, height: 360)
 
         let renderer = UIGraphicsImageRenderer(size: size)
@@ -357,58 +325,54 @@ class PiPManager: NSObject, ObservableObject,
                 alpha: 1
             ).setFill()
 
-            context.fill(
-                CGRect(origin: .zero, size: size)
-            )
+            context.fill(CGRect(origin: .zero, size: size))
 
-            let titleAttributes: [NSAttributedString.Key: Any] = [
+            let titleStyle: [NSAttributedString.Key: Any] = [
                 .font: UIFont.boldSystemFont(ofSize: 32),
                 .foregroundColor: UIColor.systemBlue
             ]
 
             "MGF MONOPOLY HELPER".draw(
-                at: CGPoint(x: 25, y: 25),
-                withAttributes: titleAttributes
+                at: CGPoint(x: 25, y: 20),
+                withAttributes: titleStyle
             )
 
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: 23),
+            let textStyle: [NSAttributedString.Key: Any] = [
+                .font: UIFont.boldSystemFont(ofSize: 25),
                 .foregroundColor: UIColor.white
             ]
 
-            "Target Distance: \(targetDistance)".draw(
-                at: CGPoint(x: 25, y: 100),
-                withAttributes: attributes
+            "Distance: \(targetDistance)".draw(
+                at: CGPoint(x: 25, y: 85),
+                withAttributes: textStyle
+            )
+
+            "Estimated rolls: \(estimatedRolls)".draw(
+                at: CGPoint(x: 25, y: 135),
+                withAttributes: textStyle
             )
 
             "Multiplier: \(selectedMultiplier)".draw(
-                at: CGPoint(x: 25, y: 150),
-                withAttributes: attributes
+                at: CGPoint(x: 25, y: 185),
+                withAttributes: textStyle
             )
 
-            let history = rollsHistory
+            let history = rollsHistory.prefix(8)
                 .map(String.init)
                 .joined(separator: ", ")
 
-            "Dice History: \(history)".draw(
-                at: CGPoint(x: 25, y: 205),
-                withAttributes: attributes
+            "Dice: \(history.isEmpty ? "-" : history)".draw(
+                at: CGPoint(x: 25, y: 235),
+                withAttributes: textStyle
             )
 
-            let note = customNote.isEmpty
-                ? "MGF Ready"
-                : customNote
+            let note = customNote.isEmpty ? "MGF Ready" : customNote
 
             note.draw(
-                at: CGPoint(x: 25, y: 260),
-                withAttributes: attributes
-            )
-
-            "SHUAIB IPA © 2026".draw(
-                at: CGPoint(x: 25, y: 320),
+                at: CGPoint(x: 25, y: 285),
                 withAttributes: [
-                    .font: UIFont.systemFont(ofSize: 17),
-                    .foregroundColor: UIColor.lightGray
+                    .font: UIFont.systemFont(ofSize: 20),
+                    .foregroundColor: UIColor.systemCyan
                 ]
             )
         }
@@ -419,7 +383,6 @@ class PiPManager: NSObject, ObservableObject,
     func pictureInPictureControllerDidStartPictureInPicture(
         _ pictureInPictureController: AVPictureInPictureController
     ) {
-
         DispatchQueue.main.async {
             self.isPiPActive = true
             self.statusMessage = "PiP يعمل"
@@ -429,7 +392,6 @@ class PiPManager: NSObject, ObservableObject,
     func pictureInPictureControllerDidStopPictureInPicture(
         _ pictureInPictureController: AVPictureInPictureController
     ) {
-
         DispatchQueue.main.async {
             self.isPiPActive = false
             self.statusMessage = "PiP متوقف"
@@ -440,19 +402,11 @@ class PiPManager: NSObject, ObservableObject,
         _ pictureInPictureController: AVPictureInPictureController,
         failedToStartPictureInPictureWithError error: Error
     ) {
-
         DispatchQueue.main.async {
             self.isPiPActive = false
-            self.statusMessage =
-                "فشل PiP: \(error.localizedDescription)"
+            self.pendingPiPStart = false
+            self.statusMessage = "فشل PiP: \(error.localizedDescription)"
         }
-    }
-
-    // MARK: CLEANUP
-
-    deinit {
-        timer?.invalidate()
-        pipObservation?.invalidate()
     }
 
     // MARK: PLAYBACK DELEGATE
@@ -466,13 +420,9 @@ class PiPManager: NSObject, ObservableObject,
     func pictureInPictureControllerTimeRangeForPlayback(
         _ pictureInPictureController: AVPictureInPictureController
     ) -> CMTimeRange {
-
         CMTimeRange(
             start: .zero,
-            duration: CMTime(
-                seconds: 3600,
-                preferredTimescale: 600
-            )
+            duration: CMTime(seconds: 3600, preferredTimescale: 600)
         )
     }
 
@@ -495,6 +445,13 @@ class PiPManager: NSObject, ObservableObject,
     ) {
         completion()
     }
+
+    // MARK: CLEANUP
+
+    deinit {
+        timer?.invalidate()
+        pipObservation?.invalidate()
+    }
 }
 
 // MARK: - PIP VIEW
@@ -504,66 +461,17 @@ struct PiPLayerView: UIViewRepresentable {
     let manager: PiPManager
 
     func makeUIView(context: Context) -> UIView {
-
         let view = UIView()
         view.backgroundColor = .black
 
-        if let layer = manager.playerLayer {
-            layer.frame = view.bounds
-            view.layer.addSublayer(layer)
-        }
+        manager.playerLayer.frame = view.bounds
+        view.layer.addSublayer(manager.playerLayer)
 
         return view
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
-
-        manager.playerLayer?.frame = uiView.bounds
-    }
-}
-
-// MARK: - CUSTOM TOGGLE
-
-struct MGFMenuToggleStyle: ToggleStyle {
-
-    func makeBody(configuration: Configuration) -> some View {
-
-        Button {
-            configuration.isOn.toggle()
-        } label: {
-
-            HStack(spacing: 12) {
-
-                ZStack {
-
-                    Capsule()
-                        .fill(
-                            configuration.isOn
-                            ? Color.green.opacity(0.6)
-                            : Color.white.opacity(0.16)
-                        )
-                        .frame(width: 48, height: 25)
-
-                    Circle()
-                        .fill(
-                            configuration.isOn
-                            ? Color.green
-                            : Color(red: 0.82, green: 0.78, blue: 0.84)
-                        )
-                        .frame(width: 24, height: 24)
-                        .offset(
-                            x: configuration.isOn ? 11 : -11
-                        )
-                }
-
-                configuration.label
-                    .foregroundColor(.white)
-
-                Spacer()
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        manager.playerLayer.frame = uiView.bounds
     }
 }
 
@@ -573,66 +481,60 @@ struct ContentView: View {
 
     @StateObject private var manager = PiPManager()
 
-    private let purple = Color(
-        red: 0.34,
-        green: 0.32,
-        blue: 0.62
+    private let background = Color(
+        red: 0.035,
+        green: 0.05,
+        blue: 0.09
     )
 
-    private let panel = Color(
-        red: 0.27,
-        green: 0.38,
-        blue: 0.39
+    private let blue = Color(
+        red: 0.08,
+        green: 0.55,
+        blue: 1
     )
 
     private let multipliers = [
-        "x5", "x3", "x2", "x1",
-        "x100", "x50", "x20", "x10"
+        "x1", "x2", "x3", "x5",
+        "x10", "x20", "x50", "x100"
     ]
 
     var body: some View {
-
         ZStack {
+            background.ignoresSafeArea()
 
-            Color(
-                red: 0.77,
-                green: 0.94,
-                blue: 0.86
-            )
-            .ignoresSafeArea()
-
-            VStack(spacing: 0) {
+            VStack(spacing: 12) {
 
                 // HEADER
 
                 HStack {
+                    VStack(alignment: .leading) {
+                        Text("MGF")
+                            .font(.system(size: 30, weight: .black))
+                            .foregroundColor(blue)
 
-                    Text("×")
-                        .font(.system(size: 30, weight: .bold))
+                        Text("MONOPOLY HELPER")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(.gray)
+                    }
 
                     Spacer()
 
-                    Text("Monopoly GO Fun")
-                        .font(.system(size: 23, weight: .bold))
+                    Circle()
+                        .fill(manager.isPiPActive ? .green : .gray)
+                        .frame(width: 12, height: 12)
 
-                    Spacer()
-
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 25))
+                    Text(manager.isPiPActive ? "ACTIVE" : "READY")
+                        .font(.caption.bold())
+                        .foregroundColor(.white)
                 }
-                .foregroundColor(purple)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-
-                Text("Modded by MGF | SHUAIB IPA")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(.green)
-
-                // MENU
+                .padding()
 
                 ScrollView {
+                    VStack(spacing: 16) {
 
-                    VStack(alignment: .leading, spacing: 13) {
+                        // MULTIPLIER
+
+                        sectionTitle("DICE MULTIPLIER")
 
                         LazyVGrid(
                             columns: Array(
@@ -641,239 +543,169 @@ struct ContentView: View {
                             ),
                             spacing: 8
                         ) {
-
                             ForEach(multipliers, id: \.self) { item in
-
                                 Button {
-
                                     manager.selectedMultiplier = item
-
+                                    manager.renderCurrentFrame()
                                 } label: {
-
                                     Text(item)
-                                        .font(
-                                            .system(
-                                                size: 19,
-                                                weight: .bold
-                                            )
-                                        )
+                                        .font(.headline.bold())
                                         .foregroundColor(.white)
                                         .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 13)
+                                        .padding(.vertical, 14)
                                         .background(
                                             manager.selectedMultiplier == item
-                                            ? purple
-                                            : Color.black.opacity(0.12)
+                                            ? blue
+                                            : Color.white.opacity(0.10)
                                         )
-                                        .cornerRadius(5)
+                                        .cornerRadius(8)
                                 }
                             }
                         }
 
-                        Divider()
+                        // DISTANCE
 
-                        Toggle(
-                            "Show next rolls",
-                            isOn: $manager.showNextRolls
-                        )
-                        .toggleStyle(MGFMenuToggleStyle())
+                        sectionTitle("TARGET DISTANCE")
 
-                        Toggle(
-                            "Show roll number & Jump",
-                            isOn: $manager.showRollNumber
-                        )
-                        .toggleStyle(MGFMenuToggleStyle())
-
-                        Toggle(
-                            "God View",
-                            isOn: $manager.godView
-                        )
-                        .toggleStyle(MGFMenuToggleStyle())
-
-                        Toggle(
-                            "Advance Console",
-                            isOn: $manager.advanceConsole
-                        )
-                        .toggleStyle(MGFMenuToggleStyle())
-
-                        // STEALTH MODE
-
-                        Button {
-
-                            manager.stealthMode.toggle()
-
-                            manager.statusMessage =
-                                manager.stealthMode
-                                ? "وضع العرض مفعل"
-                                : "وضع العرض متوقف"
-
-                        } label: {
-
-                            Text(
-                                manager.stealthMode
-                                ? "Exit Stealth Mode (SM)"
-                                : "Enter Stealth Mode (SM)"
-                            )
-                            .font(.headline)
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(12)
-                            .background(purple)
-                            .cornerRadius(6)
-                        }
-
-                        Text("Speed up with MGF")
-                            .foregroundColor(.white)
+                        Text("\(manager.targetDistance)")
+                            .font(.system(size: 45, weight: .black))
+                            .foregroundColor(blue)
 
                         Slider(
                             value: Binding(
-                                get: {
-                                    Double(manager.targetDistance)
-                                },
+                                get: { Double(manager.targetDistance) },
                                 set: {
                                     manager.targetDistance = Int($0)
+                                    manager.renderCurrentFrame()
                                 }
                             ),
-                            in: 0...100
+                            in: 0...100,
+                            step: 1
                         )
-                        .tint(.cyan)
+                        .tint(blue)
 
-                        Toggle(
-                            "Disable auto-roll",
-                            isOn: $manager.disableAutoRoll
-                        )
-                        .toggleStyle(MGFMenuToggleStyle())
-
-                        Text("Stealth Mode (SM) only")
-                            .foregroundColor(.white.opacity(0.65))
-                            .frame(maxWidth: .infinity)
-
-                        Toggle(
-                            "Skip Rail Road (SM only)",
-                            isOn: $manager.skipRailRoad
-                        )
-                        .toggleStyle(MGFMenuToggleStyle())
-
-                        Toggle(
-                            "Prison Break (SM only)",
-                            isOn: $manager.prisonBreak
-                        )
-                        .toggleStyle(MGFMenuToggleStyle())
-
-                        Toggle(
-                            "Fortune Teller (SM only)",
-                            isOn: $manager.fortuneTeller
-                        )
-                        .toggleStyle(MGFMenuToggleStyle())
-
-                        Toggle(
-                            "Blessed Tycoon + 🎲 (SM only)",
-                            isOn: $manager.blessedTycoon
-                        )
-                        .toggleStyle(MGFMenuToggleStyle())
-
-                        Divider()
-
-                        // ROLL HISTORY
-
-                        Text("المسافة: \(manager.targetDistance)")
-                            .foregroundColor(.white)
-
-                        HStack(spacing: 8) {
-
-                            ForEach(1...6, id: \.self) { number in
-
-                                Button("\(number)") {
-                                    manager.addRoll(number)
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding(9)
-                                .background(purple)
+                        HStack {
+                            Text("Estimated rolls")
                                 .foregroundColor(.white)
-                                .cornerRadius(5)
+
+                            Spacer()
+
+                            Text("\(manager.estimatedRolls)")
+                                .font(.title2.bold())
+                                .foregroundColor(.cyan)
+                        }
+
+                        // DICE INPUT
+
+                        sectionTitle("DICE HISTORY")
+
+                        LazyVGrid(
+                            columns: Array(
+                                repeating: GridItem(.flexible()),
+                                count: 3
+                            ),
+                            spacing: 10
+                        ) {
+                            ForEach(1...6, id: \.self) { number in
+                                Button {
+                                    manager.addRoll(number)
+                                } label: {
+                                    Text("🎲 \(number)")
+                                        .font(.title3.bold())
+                                        .foregroundColor(.white)
+                                        .frame(maxWidth: .infinity)
+                                        .padding()
+                                        .background(blue.opacity(0.75))
+                                        .cornerRadius(9)
+                                }
                             }
                         }
 
                         Text(
-                            "سجل النرد: \(manager.rollsHistory.map(String.init).joined(separator: ", "))"
+                            manager.rollsHistory.isEmpty
+                            ? "No rolls yet"
+                            : manager.rollsHistory.map(String.init)
+                                .joined(separator: "  •  ")
                         )
                         .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
 
-                        Button("مسح سجل النرد") {
+                        Button("RESET HISTORY") {
                             manager.resetRolls()
                         }
-                        .foregroundColor(.white)
+                        .foregroundColor(.red)
+                        .padding(.vertical, 5)
+
+                        // NOTE
+
+                        sectionTitle("CUSTOM NOTE")
 
                         TextField(
-                            "اكتب ملاحظة",
+                            "Write a note...",
                             text: $manager.customNote
                         )
-                        .textFieldStyle(.roundedBorder)
+                        .padding()
+                        .background(Color.white)
+                        .cornerRadius(8)
+                        .onChange(of: manager.customNote) { _ in
+                            manager.renderCurrentFrame()
+                        }
 
-                        Divider()
+                        // PIP
 
-                        // PIP PREVIEW
-
-                        Text("النافذة العائمة")
-                            .foregroundColor(.white)
-                            .font(.headline)
+                        sectionTitle("FLOATING WINDOW")
 
                         PiPLayerView(manager: manager)
-                            .frame(width: 160, height: 90)
-                            .background(Color.black)
-                            .cornerRadius(8)
+                            .frame(height: 130)
+                            .background(.black)
+                            .cornerRadius(12)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .stroke(blue, lineWidth: 1)
+                            )
 
                         Button {
-
                             manager.togglePiP()
-
                         } label: {
-
-                            Text(
-                                manager.isPiPActive
-                                ? "إيقاف النافذة العائمة"
-                                : "تشغيل النافذة العائمة"
-                            )
-                            .font(.headline)
+                            HStack {
+                                Image(systemName: "pip")
+                                Text(
+                                    manager.isPiPActive
+                                    ? "STOP FLOATING WINDOW"
+                                    : "START FLOATING WINDOW"
+                                )
+                            }
+                            .font(.headline.bold())
                             .foregroundColor(.white)
                             .frame(maxWidth: .infinity)
                             .padding()
-                            .background(Color.blue)
-                            .cornerRadius(8)
+                            .background(blue)
+                            .cornerRadius(10)
                         }
 
                         Text(manager.statusMessage)
                             .font(.footnote)
                             .foregroundColor(.yellow)
+                            .multilineTextAlignment(.center)
 
+                        Text("SHUAIB IPA © 2026")
+                            .font(.caption)
+                            .foregroundColor(.gray)
                     }
-                    .padding(12)
+                    .padding()
                 }
-                .background(panel.opacity(0.88))
-
-                // FOOTER
-
-                HStack {
-
-                    Text("Hide")
-
-                    Spacer()
-
-                    Text("SHUAIB IPA")
-
-                }
-                .foregroundColor(purple)
-                .padding(18)
-                .background(
-                    Color(
-                        red: 0.87,
-                        green: 0.96,
-                        blue: 0.93
-                    )
-                )
             }
-            .padding(.horizontal, 8)
         }
-        .preferredColorScheme(.light)
+        .preferredColorScheme(.dark)
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        HStack {
+            Text(title)
+                .font(.headline.bold())
+                .foregroundColor(blue)
+
+            Spacer()
+        }
     }
 }
