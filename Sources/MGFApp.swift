@@ -26,16 +26,24 @@ final class PiPManager: NSObject, ObservableObject,
 
     @Published var isPiPActive = false
     @Published var canStartPiP = false
-    @Published var statusMessage = "MGF جاهز"
+    @Published var statusMessage = "MGF Ready"
 
     @Published var targetDistance = 7
     @Published var rollsHistory: [Int] = []
     @Published var customNote = ""
-
     @Published var selectedMultiplier = "x1"
 
     @Published var showNextRolls = true
     @Published var showRollNumber = false
+    @Published var godView = false
+    @Published var advanceConsole = false
+
+    @Published var stealthMode = false
+    @Published var disableAutoRoll = false
+    @Published var skipRailRoad = false
+    @Published var prisonBreak = false
+    @Published var fortuneTeller = false
+    @Published var blessedTycoon = false
 
     let playerLayer = AVSampleBufferDisplayLayer()
 
@@ -45,6 +53,10 @@ final class PiPManager: NSObject, ObservableObject,
 
     private var pendingPiPStart = false
     private var frameCounter: Int64 = 0
+
+    var estimatedRolls: Int {
+        Int(ceil(Double(max(0, targetDistance)) / 6.0))
+    }
 
     override init() {
         super.init()
@@ -67,15 +79,16 @@ final class PiPManager: NSObject, ObservableObject,
 
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
-            statusMessage = "خطأ في إعداد الصوت"
+            statusMessage = "Audio setup error"
         }
     }
 
     // MARK: PIP SETUP
 
     private func setupPiP() {
+
         guard AVPictureInPictureController.isPictureInPictureSupported() else {
-            statusMessage = "الجهاز لا يدعم PiP"
+            statusMessage = "PiP not supported"
             return
         }
 
@@ -109,11 +122,12 @@ final class PiPManager: NSObject, ObservableObject,
         startRenderingFrames()
     }
 
-    // MARK: START / STOP
+    // MARK: START PIP
 
     func togglePiP() {
+
         guard let controller = pipController else {
-            statusMessage = "PiP غير متاح"
+            statusMessage = "PiP unavailable"
             return
         }
 
@@ -123,13 +137,8 @@ final class PiPManager: NSObject, ObservableObject,
             return
         }
 
-        guard AVPictureInPictureController.isPictureInPictureSupported() else {
-            statusMessage = "PiP غير مدعوم"
-            return
-        }
-
         pendingPiPStart = true
-        statusMessage = "جاري تجهيز النافذة..."
+        statusMessage = "Preparing floating window..."
 
         playerLayer.flush()
         renderCurrentFrame()
@@ -138,6 +147,7 @@ final class PiPManager: NSObject, ObservableObject,
     }
 
     private func checkPiPReadiness() {
+
         guard pendingPiPStart,
               let controller = pipController,
               controller.isPictureInPicturePossible else {
@@ -145,19 +155,15 @@ final class PiPManager: NSObject, ObservableObject,
         }
 
         pendingPiPStart = false
-        statusMessage = "جاري تشغيل النافذة..."
+        statusMessage = "Starting PiP..."
 
         controller.startPictureInPicture()
     }
 
-    // MARK: DICE CALCULATOR
-
-    var estimatedRolls: Int {
-        let distance = max(0, targetDistance)
-        return Int(ceil(Double(distance) / 6.0))
-    }
+    // MARK: DICE
 
     func addRoll(_ value: Int) {
+
         guard (1...6).contains(value) else { return }
 
         rollsHistory.insert(value, at: 0)
@@ -176,22 +182,29 @@ final class PiPManager: NSObject, ObservableObject,
         renderCurrentFrame()
     }
 
-    // MARK: FRAME TIMER
+    func refresh() {
+        renderCurrentFrame()
+    }
+
+    // MARK: TIMER
 
     private func startRenderingFrames() {
+
         timer?.invalidate()
 
         timer = Timer.scheduledTimer(
             withTimeInterval: 0.5,
             repeats: true
         ) { [weak self] _ in
+
             self?.renderCurrentFrame()
         }
     }
 
-    // MARK: RENDER FRAME
+    // MARK: RENDER
 
-    private func renderCurrentFrame() {
+    func renderCurrentFrame() {
+
         guard Thread.isMainThread else {
             DispatchQueue.main.async { [weak self] in
                 self?.renderCurrentFrame()
@@ -235,11 +248,7 @@ final class PiPManager: NSObject, ObservableObject,
 
         CVPixelBufferLockBaseAddress(buffer, [])
 
-        defer {
-            CVPixelBufferUnlockBaseAddress(buffer, [])
-        }
-
-        guard let context = CGContext(
+        if let context = CGContext(
             data: CVPixelBufferGetBaseAddress(buffer),
             width: CVPixelBufferGetWidth(buffer),
             height: CVPixelBufferGetHeight(buffer),
@@ -249,19 +258,19 @@ final class PiPManager: NSObject, ObservableObject,
             bitmapInfo:
                 CGImageAlphaInfo.premultipliedFirst.rawValue |
                 CGBitmapInfo.byteOrder32Little.rawValue
-        ) else {
-            return
+        ) {
+            context.draw(
+                cgImage,
+                in: CGRect(
+                    x: 0,
+                    y: 0,
+                    width: cgImage.width,
+                    height: cgImage.height
+                )
+            )
         }
 
-        context.draw(
-            cgImage,
-            in: CGRect(
-                x: 0,
-                y: 0,
-                width: cgImage.width,
-                height: cgImage.height
-            )
-        )
+        CVPixelBufferUnlockBaseAddress(buffer, [])
 
         var format: CMVideoFormatDescription?
 
@@ -309,11 +318,11 @@ final class PiPManager: NSObject, ObservableObject,
         checkPiPReadiness()
     }
 
-    // MARK: DISPLAY IMAGE
+    // MARK: DISPLAY
 
     private func renderBoardImage() -> UIImage {
-        let size = CGSize(width: 640, height: 360)
 
+        let size = CGSize(width: 640, height: 360)
         let renderer = UIGraphicsImageRenderer(size: size)
 
         return renderer.image { context in
@@ -338,7 +347,7 @@ final class PiPManager: NSObject, ObservableObject,
             )
 
             let textStyle: [NSAttributedString.Key: Any] = [
-                .font: UIFont.boldSystemFont(ofSize: 25),
+                .font: UIFont.boldSystemFont(ofSize: 24),
                 .foregroundColor: UIColor.white
             ]
 
@@ -347,7 +356,7 @@ final class PiPManager: NSObject, ObservableObject,
                 withAttributes: textStyle
             )
 
-            "Estimated rolls: \(estimatedRolls)".draw(
+            "Estimated Rolls: \(estimatedRolls)".draw(
                 at: CGPoint(x: 25, y: 135),
                 withAttributes: textStyle
             )
@@ -361,18 +370,26 @@ final class PiPManager: NSObject, ObservableObject,
                 .map(String.init)
                 .joined(separator: ", ")
 
-            "Dice: \(history.isEmpty ? "-" : history)".draw(
+            "Dice History: \(history.isEmpty ? "-" : history)".draw(
                 at: CGPoint(x: 25, y: 235),
                 withAttributes: textStyle
             )
 
-            let note = customNote.isEmpty ? "MGF Ready" : customNote
+            let note = customNote.isEmpty ? "MGF READY" : customNote
 
             note.draw(
                 at: CGPoint(x: 25, y: 285),
                 withAttributes: [
                     .font: UIFont.systemFont(ofSize: 20),
-                    .foregroundColor: UIColor.systemCyan
+                    .foregroundColor: UIColor.cyan
+                ]
+            )
+
+            "SHUAIB IPA © 2026".draw(
+                at: CGPoint(x: 25, y: 330),
+                withAttributes: [
+                    .font: UIFont.systemFont(ofSize: 15),
+                    .foregroundColor: UIColor.lightGray
                 ]
             )
         }
@@ -385,7 +402,7 @@ final class PiPManager: NSObject, ObservableObject,
     ) {
         DispatchQueue.main.async {
             self.isPiPActive = true
-            self.statusMessage = "PiP يعمل"
+            self.statusMessage = "PiP Active"
         }
     }
 
@@ -394,7 +411,7 @@ final class PiPManager: NSObject, ObservableObject,
     ) {
         DispatchQueue.main.async {
             self.isPiPActive = false
-            self.statusMessage = "PiP متوقف"
+            self.statusMessage = "PiP Stopped"
         }
     }
 
@@ -405,7 +422,7 @@ final class PiPManager: NSObject, ObservableObject,
         DispatchQueue.main.async {
             self.isPiPActive = false
             self.pendingPiPStart = false
-            self.statusMessage = "فشل PiP: \(error.localizedDescription)"
+            self.statusMessage = "PiP Error: \(error.localizedDescription)"
         }
     }
 
@@ -420,6 +437,7 @@ final class PiPManager: NSObject, ObservableObject,
     func pictureInPictureControllerTimeRangeForPlayback(
         _ pictureInPictureController: AVPictureInPictureController
     ) -> CMTimeRange {
+
         CMTimeRange(
             start: .zero,
             duration: CMTime(seconds: 3600, preferredTimescale: 600)
@@ -446,8 +464,6 @@ final class PiPManager: NSObject, ObservableObject,
         completion()
     }
 
-    // MARK: CLEANUP
-
     deinit {
         timer?.invalidate()
         pipObservation?.invalidate()
@@ -461,6 +477,7 @@ struct PiPLayerView: UIViewRepresentable {
     let manager: PiPManager
 
     func makeUIView(context: Context) -> UIView {
+
         let view = UIView()
         view.backgroundColor = .black
 
@@ -475,17 +492,42 @@ struct PiPLayerView: UIViewRepresentable {
     }
 }
 
+// MARK: - TOGGLE STYLE
+
+struct MGFMenuToggleStyle: ToggleStyle {
+
+    func makeBody(configuration: Configuration) -> some View {
+
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+
+            HStack {
+                configuration.label
+                    .foregroundColor(.white)
+
+                Spacer()
+
+                Image(
+                    systemName: configuration.isOn
+                    ? "checkmark.circle.fill"
+                    : "circle"
+                )
+                .foregroundColor(
+                    configuration.isOn ? .green : .gray
+                )
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 // MARK: - MAIN INTERFACE
 
 struct ContentView: View {
 
     @StateObject private var manager = PiPManager()
-
-    private let background = Color(
-        red: 0.035,
-        green: 0.05,
-        blue: 0.09
-    )
 
     private let blue = Color(
         red: 0.08,
@@ -499,21 +541,29 @@ struct ContentView: View {
     ]
 
     var body: some View {
-        ZStack {
-            background.ignoresSafeArea()
 
-            VStack(spacing: 12) {
+        ZStack {
+
+            Color(
+                red: 0.035,
+                green: 0.05,
+                blue: 0.09
+            )
+            .ignoresSafeArea()
+
+            VStack(spacing: 10) {
 
                 // HEADER
 
                 HStack {
+
                     VStack(alignment: .leading) {
                         Text("MGF")
-                            .font(.system(size: 30, weight: .black))
+                            .font(.system(size: 32, weight: .black))
                             .foregroundColor(blue)
 
                         Text("MONOPOLY HELPER")
-                            .font(.system(size: 11, weight: .bold))
+                            .font(.caption.bold())
                             .foregroundColor(.gray)
                     }
 
@@ -521,18 +571,17 @@ struct ContentView: View {
 
                     Circle()
                         .fill(manager.isPiPActive ? .green : .gray)
-                        .frame(width: 12, height: 12)
+                        .frame(width: 11, height: 11)
 
                     Text(manager.isPiPActive ? "ACTIVE" : "READY")
-                        .font(.caption.bold())
                         .foregroundColor(.white)
+                        .font(.caption.bold())
                 }
                 .padding()
 
                 ScrollView {
-                    VStack(spacing: 16) {
 
-                        // MULTIPLIER
+                    VStack(spacing: 15) {
 
                         sectionTitle("DICE MULTIPLIER")
 
@@ -544,15 +593,17 @@ struct ContentView: View {
                             spacing: 8
                         ) {
                             ForEach(multipliers, id: \.self) { item in
+
                                 Button {
                                     manager.selectedMultiplier = item
-                                    manager.renderCurrentFrame()
+                                    manager.refresh()
                                 } label: {
+
                                     Text(item)
                                         .font(.headline.bold())
                                         .foregroundColor(.white)
                                         .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 14)
+                                        .padding(13)
                                         .background(
                                             manager.selectedMultiplier == item
                                             ? blue
@@ -563,12 +614,10 @@ struct ContentView: View {
                             }
                         }
 
-                        // DISTANCE
-
                         sectionTitle("TARGET DISTANCE")
 
                         Text("\(manager.targetDistance)")
-                            .font(.system(size: 45, weight: .black))
+                            .font(.system(size: 46, weight: .black))
                             .foregroundColor(blue)
 
                         Slider(
@@ -576,7 +625,7 @@ struct ContentView: View {
                                 get: { Double(manager.targetDistance) },
                                 set: {
                                     manager.targetDistance = Int($0)
-                                    manager.renderCurrentFrame()
+                                    manager.refresh()
                                 }
                             ),
                             in: 0...100,
@@ -591,11 +640,71 @@ struct ContentView: View {
                             Spacer()
 
                             Text("\(manager.estimatedRolls)")
-                                .font(.title2.bold())
                                 .foregroundColor(.cyan)
+                                .font(.title2.bold())
                         }
 
-                        // DICE INPUT
+                        sectionTitle("DISPLAY OPTIONS")
+
+                        Toggle(
+                            "Show next rolls",
+                            isOn: $manager.showNextRolls
+                        )
+                        .toggleStyle(MGFMenuToggleStyle())
+
+                        Toggle(
+                            "Show roll number",
+                            isOn: $manager.showRollNumber
+                        )
+                        .toggleStyle(MGFMenuToggleStyle())
+
+                        Toggle(
+                            "God View (display only)",
+                            isOn: $manager.godView
+                        )
+                        .toggleStyle(MGFMenuToggleStyle())
+
+                        Toggle(
+                            "Advance Console (display only)",
+                            isOn: $manager.advanceConsole
+                        )
+                        .toggleStyle(MGFMenuToggleStyle())
+
+                        Toggle(
+                            "Stealth Mode (display only)",
+                            isOn: $manager.stealthMode
+                        )
+                        .toggleStyle(MGFMenuToggleStyle())
+
+                        Toggle(
+                            "Disable auto-roll (display only)",
+                            isOn: $manager.disableAutoRoll
+                        )
+                        .toggleStyle(MGFMenuToggleStyle())
+
+                        Toggle(
+                            "Skip Railroad (display only)",
+                            isOn: $manager.skipRailRoad
+                        )
+                        .toggleStyle(MGFMenuToggleStyle())
+
+                        Toggle(
+                            "Prison Break (display only)",
+                            isOn: $manager.prisonBreak
+                        )
+                        .toggleStyle(MGFMenuToggleStyle())
+
+                        Toggle(
+                            "Fortune Teller (display only)",
+                            isOn: $manager.fortuneTeller
+                        )
+                        .toggleStyle(MGFMenuToggleStyle())
+
+                        Toggle(
+                            "Blessed Tycoon (display only)",
+                            isOn: $manager.blessedTycoon
+                        )
+                        .toggleStyle(MGFMenuToggleStyle())
 
                         sectionTitle("DICE HISTORY")
 
@@ -604,19 +713,21 @@ struct ContentView: View {
                                 repeating: GridItem(.flexible()),
                                 count: 3
                             ),
-                            spacing: 10
+                            spacing: 8
                         ) {
                             ForEach(1...6, id: \.self) { number in
+
                                 Button {
                                     manager.addRoll(number)
                                 } label: {
+
                                     Text("🎲 \(number)")
                                         .font(.title3.bold())
                                         .foregroundColor(.white)
                                         .frame(maxWidth: .infinity)
                                         .padding()
-                                        .background(blue.opacity(0.75))
-                                        .cornerRadius(9)
+                                        .background(blue.opacity(0.8))
+                                        .cornerRadius(8)
                                 }
                             }
                         }
@@ -624,8 +735,9 @@ struct ContentView: View {
                         Text(
                             manager.rollsHistory.isEmpty
                             ? "No rolls yet"
-                            : manager.rollsHistory.map(String.init)
-                                .joined(separator: "  •  ")
+                            : manager.rollsHistory
+                                .map(String.init)
+                                .joined(separator: " • ")
                         )
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
@@ -634,9 +746,6 @@ struct ContentView: View {
                             manager.resetRolls()
                         }
                         .foregroundColor(.red)
-                        .padding(.vertical, 5)
-
-                        // NOTE
 
                         sectionTitle("CUSTOM NOTE")
 
@@ -645,28 +754,28 @@ struct ContentView: View {
                             text: $manager.customNote
                         )
                         .padding()
-                        .background(Color.white)
+                        .background(.white)
+                        .foregroundColor(.black)
                         .cornerRadius(8)
                         .onChange(of: manager.customNote) { _ in
-                            manager.renderCurrentFrame()
+                            manager.refresh()
                         }
-
-                        // PIP
 
                         sectionTitle("FLOATING WINDOW")
 
                         PiPLayerView(manager: manager)
-                            .frame(height: 130)
+                            .frame(height: 140)
                             .background(.black)
-                            .cornerRadius(12)
+                            .cornerRadius(10)
                             .overlay(
-                                RoundedRectangle(cornerRadius: 12)
+                                RoundedRectangle(cornerRadius: 10)
                                     .stroke(blue, lineWidth: 1)
                             )
 
                         Button {
                             manager.togglePiP()
                         } label: {
+
                             HStack {
                                 Image(systemName: "pip")
                                 Text(
@@ -684,8 +793,8 @@ struct ContentView: View {
                         }
 
                         Text(manager.statusMessage)
-                            .font(.footnote)
                             .foregroundColor(.yellow)
+                            .font(.footnote)
                             .multilineTextAlignment(.center)
 
                         Text("SHUAIB IPA © 2026")
@@ -700,6 +809,7 @@ struct ContentView: View {
     }
 
     private func sectionTitle(_ title: String) -> some View {
+
         HStack {
             Text(title)
                 .font(.headline.bold())
