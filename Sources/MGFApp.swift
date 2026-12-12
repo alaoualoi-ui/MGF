@@ -14,16 +14,15 @@ struct MGFApp: App {
 }
 
 class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelegate {
-
     @Published var isPiPActive = false
     @Published var canStartPiP = false
-    @Published var statusMessage = "جاري تجهيز النافذة..."
+    @Published var statusMessage = "MGF جاهز"
     @Published var targetDistance: Int = 7
     @Published var rollsHistory: [Int] = []
-    @Published var customNote: String = "هدف: 6 - 7 - 8"
+    @Published var customNote = ""
 
     private var pipController: AVPictureInPictureController?
-    private var playerLayer = AVSampleBufferDisplayLayer()
+    private var playerLayer: AVSampleBufferDisplayLayer?
     private var timer: Timer?
     private var pipObservation: NSKeyValueObservation?
 
@@ -33,42 +32,37 @@ class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelega
         setupPiP()
     }
 
-    private func setupAudioSession() {
-        let session = AVAudioSession.sharedInstance()
-
+    func setupAudioSession() {
         do {
-            try session.setCategory(
+            try AVAudioSession.sharedInstance().setCategory(
                 .playback,
                 mode: .moviePlayback,
                 options: [.mixWithOthers]
             )
-            try session.setActive(true)
+            try AVAudioSession.sharedInstance().setActive(true)
         } catch {
-            statusMessage = "خطأ بالصوت: \(error.localizedDescription)"
+            statusMessage = "خطأ في إعداد الصوت"
         }
     }
 
-    func getPlayerLayer() -> AVSampleBufferDisplayLayer {
-        return playerLayer
-    }
-
-    private func setupPiP() {
+    func setupPiP() {
         guard AVPictureInPictureController.isPictureInPictureSupported() else {
-            statusMessage = "الجهاز لا يدعم PiP"
+            statusMessage = "هذا الجهاز لا يدعم PiP"
             return
         }
 
+        let layer = AVSampleBufferDisplayLayer()
+        layer.videoGravity = .resizeAspect
+        playerLayer = layer
+
         let contentSource = AVPictureInPictureController.ContentSource(
-            sampleBufferDisplayLayer: playerLayer,
+            sampleBufferDisplayLayer: layer,
             playbackDelegate: self
         )
 
-        guard let controller = AVPictureInPictureController(
+        let controller = AVPictureInPictureController(
             contentSource: contentSource
-        ) else {
-            statusMessage = "تعذر إنشاء نافذة PiP"
-            return
-        }
+        )
 
         pipController = controller
         controller.delegate = self
@@ -76,16 +70,10 @@ class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelega
 
         pipObservation = controller.observe(
             \.isPictureInPicturePossible,
-            options: [.initial, .new]
+            options: [.new]
         ) { [weak self] controller, _ in
             DispatchQueue.main.async {
                 self?.canStartPiP = controller.isPictureInPicturePossible
-
-                if controller.isPictureInPicturePossible {
-                    self?.statusMessage = "النافذة جاهزة للتشغيل"
-                } else {
-                    self?.statusMessage = "جاري تجهيز PiP..."
-                }
             }
         }
 
@@ -93,222 +81,109 @@ class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelega
     }
 
     func togglePiP() {
-        guard let pip = pipController else {
-            statusMessage = "تعذر إنشاء PiP"
+        guard let controller = pipController else {
+            statusMessage = "PiP غير جاهز"
             return
         }
 
-        if pip.isPictureInPictureActive {
-            pip.stopPictureInPicture()
-            return
+        if controller.isPictureInPictureActive {
+            controller.stopPictureInPicture()
+        } else if controller.isPictureInPicturePossible {
+            controller.startPictureInPicture()
+        } else {
+            statusMessage = "انتظر قليلاً ثم حاول مرة ثانية"
         }
-
-        guard pip.isPictureInPicturePossible else {
-            statusMessage = "النافذة غير جاهزة، انتظر قليلاً"
-            return
-        }
-
-        renderCurrentFrame()
-        pip.startPictureInPicture()
-        statusMessage = "تم إرسال طلب تشغيل النافذة"
     }
 
-    func addRoll(_ num: Int) {
-        rollsHistory.append(num)
-
-        if rollsHistory.count > 8 {
-            rollsHistory.removeFirst()
+    func addRoll(_ value: Int) {
+        rollsHistory.insert(value, at: 0)
+        if rollsHistory.count > 20 {
+            rollsHistory.removeLast()
         }
-
-        renderCurrentFrame()
     }
 
     func resetRolls() {
         rollsHistory.removeAll()
-        renderCurrentFrame()
     }
 
-    private func startRenderingFrames() {
+    func startRenderingFrames() {
         timer?.invalidate()
 
         timer = Timer.scheduledTimer(
-            withTimeInterval: 1.0,
+            withTimeInterval: 0.5,
             repeats: true
         ) { [weak self] _ in
             self?.renderCurrentFrame()
         }
-
-        renderCurrentFrame()
     }
 
     func renderCurrentFrame() {
-        guard Thread.isMainThread else {
-            DispatchQueue.main.async { [weak self] in
-                self?.renderCurrentFrame()
-            }
-            return
-        }
+        guard let layer = playerLayer else { return }
 
-        let size = CGSize(width: 480, height: 220)
-
-        UIGraphicsBeginImageContextWithOptions(size, true, 1.0)
-
-        guard let context = UIGraphicsGetCurrentContext() else {
-            UIGraphicsEndImageContext()
-            return
-        }
-
-        UIColor(
-            red: 0.08,
-            green: 0.10,
-            blue: 0.15,
-            alpha: 1.0
-        ).setFill()
-
-        context.fill(CGRect(origin: .zero, size: size))
-
-        UIColor(
-            red: 0.18,
-            green: 0.75,
-            blue: 0.45,
-            alpha: 1.0
-        ).setFill()
-
-        context.fill(
-            CGRect(x: 0, y: 0, width: size.width, height: 8)
-        )
-
-        let titleAttrs: [NSAttributedString.Key: Any] = [
-            .font: UIFont.boldSystemFont(ofSize: 32),
-            .foregroundColor: UIColor.systemGreen
-        ]
-
-        let title = "MGF  |  المسافة: \(targetDistance)" as NSString
-        title.draw(
-            at: CGPoint(x: 24, y: 24),
-            withAttributes: titleAttrs
-        )
-
-        let noteAttrs: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: 26, weight: .semibold),
-            .foregroundColor: UIColor.white
-        ]
-
-        (customNote as NSString).draw(
-            at: CGPoint(x: 24, y: 78),
-            withAttributes: noteAttrs
-        )
-
-        let historyText = rollsHistory.isEmpty
-            ? "الرميات: لا يوجد بعد"
-            : "الرميات: " + rollsHistory.map { String($0) }
-                .joined(separator: " - ")
-
-        let histAttrs: [NSAttributedString.Key: Any] = [
-            .font: UIFont.boldSystemFont(ofSize: 24),
-            .foregroundColor: UIColor.systemYellow
-        ]
-
-        (historyText as NSString).draw(
-            at: CGPoint(x: 24, y: 138),
-            withAttributes: histAttrs
-        )
-
-        guard let image = UIGraphicsGetImageFromCurrentImageContext(),
-              let cgImage = image.cgImage else {
-            UIGraphicsEndImageContext()
-            return
-        }
-
-        UIGraphicsEndImageContext()
-
-        if let sampleBuffer = createSampleBuffer(from: cgImage) {
-            if playerLayer.status == .failed {
-                playerLayer.flush()
-            }
-
-            playerLayer.enqueue(sampleBuffer)
-        }
-    }
-
-    private func createSampleBuffer(from cgImage: CGImage) -> CMSampleBuffer? {
-        let width = cgImage.width
-        let height = cgImage.height
-
+        let image = renderBoardImage()
         var pixelBuffer: CVPixelBuffer?
 
-        let attrs = [
-            kCVPixelBufferCGImageCompatibilityKey: kCFBooleanTrue,
-            kCVPixelBufferCGBitmapContextCompatibilityKey: kCFBooleanTrue
-        ] as CFDictionary
+        let attributes: [String: Any] = [
+            kCVPixelBufferCGImageCompatibilityKey as String: true,
+            kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [:]
+        ]
 
-        let result = CVPixelBufferCreate(
+        let status = CVPixelBufferCreate(
             kCFAllocatorDefault,
-            width,
-            height,
+            Int(image.size.width),
+            Int(image.size.height),
             kCVPixelFormatType_32ARGB,
-            attrs,
+            attributes as CFDictionary,
             &pixelBuffer
         )
 
-        guard result == kCVReturnSuccess,
-              let buffer = pixelBuffer else {
-            return nil
+        guard status == kCVReturnSuccess,
+              let buffer = pixelBuffer,
+              let cgImage = image.cgImage
+        else {
+            return
         }
 
         CVPixelBufferLockBaseAddress(buffer, [])
-
-        defer {
-            CVPixelBufferUnlockBaseAddress(buffer, [])
-        }
-
-        guard let pxdata = CVPixelBufferGetBaseAddress(buffer) else {
-            return nil
-        }
-
-        let rgbColorSpace = CGColorSpaceCreateDeviceRGB()
-
-        guard let context = CGContext(
-            data: pxdata,
-            width: width,
-            height: height,
+        if let context = CGContext(
+            data: CVPixelBufferGetBaseAddress(buffer),
+            width: CVPixelBufferGetWidth(buffer),
+            height: CVPixelBufferGetHeight(buffer),
             bitsPerComponent: 8,
             bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
-            space: rgbColorSpace,
+            space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue
-        ) else {
-            return nil
+        ) {
+            context.draw(
+                cgImage,
+                in: CGRect(
+                    x: 0,
+                    y: 0,
+                    width: image.size.width,
+                    height: image.size.height
+                )
+            )
         }
+        CVPixelBufferUnlockBaseAddress(buffer, [])
 
-        context.draw(
-            cgImage,
-            in: CGRect(x: 0, y: 0, width: width, height: height)
-        )
-
-        var formatDesc: CMVideoFormatDescription?
-
-        let formatResult = CMVideoFormatDescriptionCreateForImageBuffer(
+        var formatDescription: CMVideoFormatDescription?
+        CMVideoFormatDescriptionCreateForImageBuffer(
             allocator: kCFAllocatorDefault,
             imageBuffer: buffer,
-            formatDescriptionOut: &formatDesc
+            formatDescriptionOut: &formatDescription
         )
 
-        guard formatResult == noErr,
-              let format = formatDesc else {
-            return nil
-        }
+        guard let format = formatDescription else { return }
 
         var timing = CMSampleTimingInfo(
-            duration: CMTime(value: 1, timescale: 30),
-            presentationTimeStamp: CMClockGetTime(
-                CMClockGetHostTimeClock()
-            ),
+            duration: CMTime(value: 1, timescale: 2),
+            presentationTimeStamp: CMTime(seconds: CACurrentMediaTime(), preferredTimescale: 600),
             decodeTimeStamp: .invalid
         )
 
         var sampleBuffer: CMSampleBuffer?
-
-        let sampleResult = CMSampleBufferCreateReadyWithImageBuffer(
+        CMSampleBufferCreateReadyWithImageBuffer(
             allocator: kCFAllocatorDefault,
             imageBuffer: buffer,
             formatDescription: format,
@@ -316,11 +191,55 @@ class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelega
             sampleBufferOut: &sampleBuffer
         )
 
-        guard sampleResult == noErr else {
-            return nil
+        if let sample = sampleBuffer {
+            layer.enqueue(sample)
         }
+    }
 
-        return sampleBuffer
+    func renderBoardImage() -> UIImage {
+        let size = CGSize(width: 600, height: 400)
+        let renderer = UIGraphicsImageRenderer(size: size)
+
+        return renderer.image { context in
+            UIColor(red: 0.03, green: 0.05, blue: 0.09, alpha: 1).setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+
+            let title = "MGF MONOPOLY HELPER"
+            let titleAttributes: [NSAttributedString.Key: Any] = [
+                .font: UIFont.boldSystemFont(ofSize: 30),
+                .foregroundColor: UIColor.systemBlue
+            ]
+            title.draw(at: CGPoint(x: 25, y: 20), withAttributes: titleAttributes)
+
+            let distance = "Target Distance: \(targetDistance)"
+            let distanceAttributes: [NSAttributedString.Key: Any] = [
+                .font: UIFont.boldSystemFont(ofSize: 26),
+                .foregroundColor: UIColor.white
+            ]
+            distance.draw(at: CGPoint(x: 25, y: 90), withAttributes: distanceAttributes)
+
+            let rolls = "Dice History: \(rollsHistory.map(String.init).joined(separator: ", "))"
+            let rollAttributes: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 22),
+                .foregroundColor: UIColor.systemYellow
+            ]
+            rolls.draw(at: CGPoint(x: 25, y: 150), withAttributes: rollAttributes)
+
+            let note = customNote.isEmpty ? "MGF Ready" : customNote
+            let noteAttributes: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 20),
+                .foregroundColor: UIColor.white
+            ]
+            note.draw(at: CGPoint(x: 25, y: 230), withAttributes: noteAttributes)
+
+            "SHUAIB IPA © 2026".draw(
+                at: CGPoint(x: 25, y: 340),
+                withAttributes: [
+                    .font: UIFont.systemFont(ofSize: 16),
+                    .foregroundColor: UIColor.lightGray
+                ]
+            )
+        }
     }
 
     func pictureInPictureControllerDidStartPictureInPicture(
@@ -328,7 +247,7 @@ class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelega
     ) {
         DispatchQueue.main.async {
             self.isPiPActive = true
-            self.statusMessage = "النافذة العائمة تعمل"
+            self.statusMessage = "PiP يعمل"
         }
     }
 
@@ -337,7 +256,7 @@ class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelega
     ) {
         DispatchQueue.main.async {
             self.isPiPActive = false
-            self.statusMessage = "تم إيقاف النافذة العائمة"
+            self.statusMessage = "PiP متوقف"
         }
     }
 
@@ -346,180 +265,139 @@ class PiPManager: NSObject, ObservableObject, AVPictureInPictureControllerDelega
         failedToStartPictureInPictureWithError error: Error
     ) {
         DispatchQueue.main.async {
-            self.isPiPActive = false
-            self.statusMessage = "فشل التشغيل: \(error.localizedDescription)"
+            self.statusMessage = "فشل تشغيل PiP: \(error.localizedDescription)"
         }
+    }
+
+    deinit {
+        timer?.invalidate()
+        pipObservation?.invalidate()
     }
 }
 
 extension PiPManager: AVPictureInPictureSampleBufferPlaybackDelegate {
-
     func pictureInPictureController(
         _ pictureInPictureController: AVPictureInPictureController,
         setPlaying playing: Bool
-    ) {}
+    ) {
+    }
 
     func pictureInPictureControllerTimeRangeForPlayback(
         _ pictureInPictureController: AVPictureInPictureController
     ) -> CMTimeRange {
-        return CMTimeRange(start: .zero, duration: .positiveInfinity)
+        CMTimeRange(
+            start: .zero,
+            duration: CMTime(seconds: 3600, preferredTimescale: 600)
+        )
     }
 
     func pictureInPictureControllerIsPlaybackPaused(
         _ pictureInPictureController: AVPictureInPictureController
     ) -> Bool {
-        return false
+        false
     }
 
     func pictureInPictureController(
         _ pictureInPictureController: AVPictureInPictureController,
         didTransitionToRenderSize newRenderSize: CMVideoDimensions
-    ) {}
+    ) {
+    }
 
     func pictureInPictureController(
         _ pictureInPictureController: AVPictureInPictureController,
         skipByInterval skipInterval: CMTime,
-        completion completionHandler: @escaping () -> Void
+        completion: @escaping () -> Void
     ) {
-        completionHandler()
+        completion()
     }
 }
 
 struct PiPLayerView: UIViewRepresentable {
-    let layer: AVSampleBufferDisplayLayer
+    let manager: PiPManager
 
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
+        view.backgroundColor = .clear
 
-        layer.frame = view.bounds
-        layer.videoGravity = .resizeAspect
-
-        view.layer.addSublayer(layer)
+        if let layer = manager.playerLayer {
+            layer.frame = view.bounds
+            view.layer.addSublayer(layer)
+        }
 
         return view
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
-        layer.frame = uiView.bounds
+        manager.playerLayer?.frame = uiView.bounds
     }
 }
 
 struct ContentView: View {
-    @StateObject private var pip = PiPManager()
+    @StateObject private var manager = PiPManager()
 
     var body: some View {
-        NavigationView {
-            ScrollView {
-                VStack(spacing: 18) {
+        ZStack {
+            Color(red: 0.03, green: 0.05, blue: 0.09)
+                .ignoresSafeArea()
 
-                    PiPLayerView(layer: pip.getPlayerLayer())
-                        .frame(height: 150)
-                        .cornerRadius(14)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14)
-                                .stroke(
-                                    Color.green.opacity(0.5),
-                                    lineWidth: 1.5
-                                )
-                        )
+            VStack(spacing: 18) {
+                Text("MGF")
+                    .font(.system(size: 42, weight: .bold))
+                    .foregroundColor(.blue)
 
-                    Button(action: {
-                        pip.togglePiP()
-                    }) {
-                        Label(
-                            pip.isPiPActive
-                                ? "إيقاف النافذة العائمة"
-                                : "تشغيل فوق Monopoly GO!",
-                            systemImage: pip.isPiPActive
-                                ? "pip.exit"
-                                : "pip.enter"
-                        )
+                Text("Monopoly GO Helper")
+                    .foregroundColor(.white)
+
+                PiPLayerView(manager: manager)
+                    .frame(width: 1, height: 1)
+                    .opacity(0.01)
+
+                Button {
+                    manager.togglePiP()
+                } label: {
+                    Text(manager.isPiPActive ? "إيقاف النافذة العائمة" : "تشغيل النافذة العائمة")
                         .font(.headline)
+                        .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding()
-                        .background(
-                            pip.isPiPActive ? Color.red : Color.green
-                        )
-                        .foregroundColor(.white)
+                        .background(Color.blue)
                         .cornerRadius(12)
-                    }
-
-                    Text(pip.statusMessage)
-                        .font(.footnote)
-                        .foregroundColor(
-                            pip.canStartPiP ? .green : .orange
-                        )
-                        .frame(maxWidth: .infinity)
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("المسافة إلى الهدف (خطوات): \(pip.targetDistance)")
-                            .font(.headline)
-
-                        Stepper(
-                            "تعديل المسافة",
-                            value: $pip.targetDistance,
-                            in: 1...40
-                        )
-                        .onChange(of: pip.targetDistance) { _ in
-                            pip.renderCurrentFrame()
-                        }
-
-                        TextField(
-                            "ملاحظة سريعة تظهر بالنافذة",
-                            text: $pip.customNote
-                        )
-                        .textFieldStyle(RoundedBorderTextFieldStyle())
-                        .onChange(of: pip.customNote) { _ in
-                            pip.renderCurrentFrame()
-                        }
-                    }
-                    .padding()
-                    .background(Color(.secondarySystemBackground))
-                    .cornerRadius(12)
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("تسجيل رمية النرد")
-                                .font(.headline)
-
-                            Spacer()
-
-                            Button("مسح") {
-                                pip.resetRolls()
-                            }
-                            .foregroundColor(.red)
-                        }
-
-                        LazyVGrid(
-                            columns: Array(
-                                repeating: GridItem(.flexible()),
-                                count: 6
-                            ),
-                            spacing: 8
-                        ) {
-                            ForEach(2...12, id: \.self) { num in
-                                Button("\(num)") {
-                                    pip.addRoll(num)
-                                }
-                                .font(.headline)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
-                                .background(
-                                    num == 6 || num == 7 || num == 8
-                                        ? Color.green.opacity(0.25)
-                                        : Color.blue.opacity(0.15)
-                                )
-                                .cornerRadius(8)
-                            }
-                        }
-                    }
-                    .padding()
-                    .background(Color(.secondarySystemBackground))
-                    .cornerRadius(12)
                 }
-                .padding()
+
+                Text(manager.statusMessage)
+                    .foregroundColor(.yellow)
+
+                Stepper(
+                    "المسافة: \(manager.targetDistance)",
+                    value: $manager.targetDistance,
+                    in: 0...100
+                )
+                .foregroundColor(.white)
+
+                TextField("اكتب ملاحظة", text: $manager.customNote)
+                    .textFieldStyle(.roundedBorder)
+
+                HStack(spacing: 12) {
+                    ForEach(1...6, id: \.self) { number in
+                        Button("\(number)") {
+                            manager.addRoll(number)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Color.blue.opacity(0.8))
+                        .foregroundColor(.white)
+                        .cornerRadius(8)
+                    }
+                }
+
+                Button("مسح سجل النرد") {
+                    manager.resetRolls()
+                }
+                .foregroundColor(.red)
+
+                Spacer()
             }
-            .navigationTitle("MGF Helper")
+            .padding()
         }
     }
 }
