@@ -1,28 +1,25 @@
+
 name: MGF
+
 options:
-  bundleIdPrefix: com.mgf
+  bundleIdPrefix: com.shuaib
+
 settings:
   base:
     IPHONEOS_DEPLOYMENT_TARGET: "16.0"
     SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+
 targets:
   MGF:
     type: application
     platform: iOS
     sources:
-      - path: Sources
-    info:
-      path: Info.plist
-      properties:
-        CFBundleDisplayName: MGF
-        CFBundleName: MGF
-        UILaunchScreen: {}
-        UIBackgroundModes:
-          - audio
-        UISupportedInterfaceOrientations:
-          - UIInterfaceOrientationPortrait
+      - Sources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.mgf.helper
-        CODE_SIGNING_ALLOWED: "NO"
-        CODE_SIGN_IDENTITY: ""
+        PRODUCT_BUNDLE_IDENTIFIER: com.shuaib.instaboost
+        INFOPLIST_KEY_CFBundleDisplayName: "SHUAIB INSTA BOOST"
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: NO
