@@ -1,8 +1,5 @@
 
 import SwiftUI
-import AVKit
-import AVFoundation
-import Combine
 import UIKit
 
 @main
@@ -15,226 +12,331 @@ struct MGFApp: App {
     }
 }
 
-final class PiPManager: NSObject, ObservableObject {
-    @Published var isPlaying = false
-    @Published var player: AVPlayer?
-
-    func start() {
-        guard let url = URL(string:
-            "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"
-        ) else { return }
-
-        let newPlayer = AVPlayer(url: url)
-        player = newPlayer
-        newPlayer.play()
-        isPlaying = true
-    }
-
-    func stop() {
-        player?.pause()
-        player = nil
-        isPlaying = false
-    }
-}
-
 struct ContentView: View {
-    @StateObject private var pip = PiPManager()
+    @AppStorage("instagramUsername") private var username = ""
+    @State private var selectedTab = 0
 
-    @State private var distance = ""
-    @State private var result = ""
-    @State private var showPlayer = false
-
-    private let blue = Color(red: 0.08, green: 0.52, blue: 1)
+    private let blue = Color(red: 0.08, green: 0.53, blue: 1.0)
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                Color(red: 0.025, green: 0.035, blue: 0.07)
-                    .ignoresSafeArea()
+        ZStack {
+            Color(red: 0.025, green: 0.035, blue: 0.07)
+                .ignoresSafeArea()
 
-                ScrollView {
-                    VStack(spacing: 20) {
-                        header
+            VStack(spacing: 0) {
+                header
 
-                        statusCard
+                TabView(selection: $selectedTab) {
+                    dashboard
+                        .tag(0)
+                        .tabItem {
+                            Label("الرئيسية", systemImage: "house.fill")
+                        }
 
-                        playerCard
+                    HashtagView()
+                        .tag(1)
+                        .tabItem {
+                            Label("هاشتاغات", systemImage: "number")
+                        }
 
-                        distanceCard
+                    IdeasView()
+                        .tag(2)
+                        .tabItem {
+                            Label("أفكار", systemImage: "lightbulb.fill")
+                        }
 
-                        toolsCard
-
-                        Text("MGF © 2026")
-                            .font(.caption)
-                            .foregroundColor(.gray)
-                            .padding(.top, 15)
-                    }
-                    .padding()
+                    ScheduleView()
+                        .tag(3)
+                        .tabItem {
+                            Label("النشر", systemImage: "calendar")
+                        }
                 }
+                .tint(blue)
             }
-            .toolbar(.hidden, for: .navigationBar)
         }
+        .environment(\.layoutDirection, .rightToLeft)
     }
 
     private var header: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "bolt.fill")
-                .font(.system(size: 38))
-                .foregroundColor(blue)
-
-            Text("MGF")
-                .font(.system(size: 34, weight: .black))
-                .foregroundColor(.white)
-
-            Text("SMART GAME ASSISTANT")
-                .font(.caption)
-                .tracking(3)
-                .foregroundColor(blue)
-        }
-        .padding(.vertical, 20)
-    }
-
-    private var statusCard: some View {
         HStack {
-            Circle()
-                .fill(.green)
-                .frame(width: 10, height: 10)
+            VStack(alignment: .leading, spacing: 5) {
+                Text("SHUAIB")
+                    .font(.system(size: 25, weight: .black))
+                    .foregroundColor(.white)
 
-            Text("MGF SYSTEM READY")
-                .font(.headline)
-                .foregroundColor(.white)
+                Text("INSTA BOOST")
+                    .font(.system(size: 12, weight: .bold))
+                    .tracking(3)
+                    .foregroundColor(blue)
+            }
 
             Spacer()
 
-            Text("ACTIVE")
-                .font(.caption.bold())
-                .foregroundColor(.green)
-        }
-        .padding()
-        .background(Color.white.opacity(0.07))
-        .clipShape(RoundedRectangle(cornerRadius: 15))
-    }
-
-    private var playerCard: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            sectionTitle("PICTURE IN PICTURE")
-
-            if let player = pip.player {
-                VideoPlayer(player: player)
-                    .frame(height: 190)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-            } else {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.black)
-                    .frame(height: 150)
-                    .overlay {
-                        Image(systemName: "play.rectangle.fill")
-                            .font(.system(size: 45))
-                            .foregroundColor(blue)
-                    }
-            }
-
-            HStack {
-                Button {
-                    pip.start()
-                } label: {
-                    Label("تشغيل", systemImage: "play.fill")
-                }
-                .buttonStyle(MGFButtonStyle(color: blue))
-
-                Button {
-                    pip.stop()
-                } label: {
-                    Label("إيقاف", systemImage: "stop.fill")
-                }
-                .buttonStyle(MGFButtonStyle(color: .red))
-            }
-        }
-        .padding()
-        .background(Color.white.opacity(0.06))
-        .clipShape(RoundedRectangle(cornerRadius: 18))
-    }
-
-    private var distanceCard: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            sectionTitle("DISTANCE CALCULATOR")
-
-            TextField("أدخل المسافة بالأمتار", text: $distance)
-                .keyboardType(.decimalPad)
-                .padding()
-                .background(Color.black.opacity(0.4))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-
-            Button("احسب المسافة") {
-                if let value = Double(distance), value >= 0 {
-                    result = String(format: "%.2f متر", value)
-                } else {
-                    result = "أدخل رقماً صحيحاً"
-                }
-            }
-            .buttonStyle(MGFButtonStyle(color: blue))
-
-            if !result.isEmpty {
-                Text(result)
-                    .foregroundColor(.green)
-                    .font(.headline)
-            }
-        }
-        .padding()
-        .background(Color.white.opacity(0.06))
-        .clipShape(RoundedRectangle(cornerRadius: 18))
-    }
-
-    private var toolsCard: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            sectionTitle("GAME TOOLS")
-
-            toolRow("مساعد اللعبة", "gamecontroller.fill")
-            toolRow("حاسبة النرد", "dice.fill")
-            toolRow("معلومات النظام", "cpu.fill")
-            toolRow("النافذة العائمة", "pip.fill")
-        }
-        .padding()
-        .background(Color.white.opacity(0.06))
-        .clipShape(RoundedRectangle(cornerRadius: 18))
-    }
-
-    private func toolRow(_ title: String, _ icon: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
+            Image(systemName: "camera.aperture")
+                .font(.system(size: 30))
                 .foregroundColor(blue)
-                .frame(width: 25)
+        }
+        .padding()
+    }
+
+    private var dashboard: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("مرحباً بك 👋")
+                        .font(.system(size: 25, weight: .bold))
+                        .foregroundColor(.white)
+
+                    Text("ابدأ رحلتك نحو 50 ألف متابع")
+                        .foregroundColor(.gray)
+
+                    TextField("اسم المستخدم في إنستغرام", text: $username)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .padding()
+                        .background(Color.white.opacity(0.08))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+
+                    Button {
+                        UIPasteboard.general.string = username
+                    } label: {
+                        Label("نسخ اسم المستخدم", systemImage: "doc.on.doc")
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                            .background(blue)
+                            .foregroundColor(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                }
+                .padding()
+                .background(Color.white.opacity(0.045))
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+
+                HStack(spacing: 12) {
+                    statCard(title: "هدفك", value: "50,000", icon: "target")
+                    statCard(title: "حسابك", value: username.isEmpty ? "غير محدد" : "@\(username)", icon: "person.fill")
+                }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("🚀 نصائح للنمو")
+                        .font(.headline)
+                        .foregroundColor(.white)
+
+                    tip("انشر Reels بجودة عالية وبداية تجذب المشاهد.")
+                    tip("استخدم صوتاً رائجاً يناسب محتواك.")
+                    tip("تفاعل مع التعليقات والصفحات المشابهة.")
+                    tip("حافظ على جدول نشر منتظم.")
+                    tip("اكتب وصفاً واضحاً واطلب من المشاهد المشاركة.")
+                }
+                .padding()
+                .background(Color.white.opacity(0.045))
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+
+                Text("SHUAIB INSTA BOOST © 2026")
+                    .font(.caption)
+                    .foregroundColor(.gray)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 15)
+            }
+            .padding()
+        }
+    }
+
+    private func statCard(title: String, value: String, icon: String) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.title2)
+                .foregroundColor(blue)
+
+            Text(value)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundColor(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
 
             Text(title)
-                .foregroundColor(.white)
-
-            Spacer()
-
-            Image(systemName: "chevron.right")
+                .font(.caption)
                 .foregroundColor(.gray)
         }
-        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .padding()
+        .background(Color.white.opacity(0.045))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 
-    private func sectionTitle(_ title: String) -> some View {
-        Text(title)
-            .font(.headline.bold())
-            .foregroundColor(blue)
+    private func tip(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundColor(.green)
+            Text(text)
+                .foregroundColor(.white)
+                .font(.subheadline)
+        }
     }
 }
 
-struct MGFButtonStyle: ButtonStyle {
-    var color: Color
+struct HashtagView: View {
+    @State private var category = 0
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.headline)
-            .foregroundColor(.white)
-            .frame(maxWidth: .infinity)
+    private let groups: [[String]] = [
+        ["#instagram", "#reels", "#explore", "#viral", "#instagood",
+         "#photography", "#photooftheday", "#contentcreator",
+         "#iraq", "#baghdad", "#mosul", "#arab"],
+        ["#reels", "#reelsinstagram", "#viralvideo", "#trending",
+         "#explorepage", "#video", "#creator", "#fyp",
+         "#iraqireels", "#arabreels"],
+        ["#selfie", "#portrait", "#style", "#fashion",
+         "#photography", "#instadaily", "#myphoto",
+         "#iraq", "#arabstyle"]
+    ]
+
+    private let titles = ["عام", "فيديوهات", "صور"]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text("هاشتاغات إنستغرام")
+                    .font(.title2.bold())
+                    .foregroundColor(.white)
+
+                Text("اختر نوع المحتوى لعرض هاشتاغات مناسبة.")
+                    .foregroundColor(.gray)
+
+                Picker("النوع", selection: $category) {
+                    ForEach(0..<titles.count, id: \.self) { index in
+                        Text(titles[index]).tag(index)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("الهاشتاغات المقترحة")
+                        .font(.headline)
+                        .foregroundColor(.white)
+
+                    Text(groups[category].joined(separator: " "))
+                        .font(.system(size: 16))
+                        .foregroundColor(.white)
+                        .padding()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.white.opacity(0.07))
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+
+                    Button {
+                        UIPasteboard.general.string =
+                            groups[category].joined(separator: " ")
+                    } label: {
+                        Label("نسخ جميع الهاشتاغات", systemImage: "doc.on.doc")
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                            .background(Color.blue)
+                            .foregroundColor(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                }
+
+                Text("نصيحة: اختر الهاشتاغات المرتبطة فعلاً بمحتوى منشورك، ولا تستخدم مجموعة واحدة لكل المنشورات.")
+                    .font(.footnote)
+                    .foregroundColor(.gray)
+            }
             .padding()
-            .background(color.opacity(
-                configuration.isPressed ? 0.5 : 1
-            ))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .background(Color(red: 0.025, green: 0.035, blue: 0.07))
+    }
+}
+
+struct IdeasView: View {
+    private let ideas = [
+        ("🎬", "فيديو يوميات", "شارك لحظات من يومك بطريقة قصيرة وممتعة."),
+        ("📸", "صورة شخصية", "اختر صورة واضحة مع وصف يعبر عن شخصيتك."),
+        ("🌍", "أماكن جميلة", "صور أماكن مميزة في مدينتك."),
+        ("😂", "محتوى مضحك", "شارك موقفاً طريفاً بطريقة أصلية."),
+        ("🎵", "فيديو مع موسيقى", "استخدم موسيقى مناسبة لمشهد الفيديو."),
+        ("💬", "اسأل المتابعين", "اطرح سؤالاً يشجع الناس على التعليق.")
+    ]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 15) {
+                Text("أفكار محتوى جديدة")
+                    .font(.title2.bold())
+                    .foregroundColor(.white)
+
+                ForEach(ideas, id: \.1) { idea in
+                    HStack(spacing: 14) {
+                        Text(idea.0)
+                            .font(.largeTitle)
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(idea.1)
+                                .font(.headline)
+                                .foregroundColor(.white)
+
+                            Text(idea.2)
+                                .font(.subheadline)
+                                .foregroundColor(.gray)
+                        }
+
+                        Spacer()
+                    }
+                    .padding()
+                    .background(Color.white.opacity(0.06))
+                    .clipShape(RoundedRectangle(cornerRadius: 15))
+                }
+            }
+            .padding()
+        }
+        .background(Color(red: 0.025, green: 0.035, blue: 0.07))
+    }
+}
+
+struct ScheduleView: View {
+    private let days = [
+        ("السبت", "فيديو Reels"),
+        ("الأحد", "صورة شخصية"),
+        ("الاثنين", "فيديو يوميات"),
+        ("الثلاثاء", "تفاعل مع المتابعين"),
+        ("الأربعاء", "فيديو قصير"),
+        ("الخميس", "صورة أو قصة"),
+        ("الجمعة", "أفضل محتوى عندك")
+    ]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 15) {
+                Text("خطة النشر الأسبوعية")
+                    .font(.title2.bold())
+                    .foregroundColor(.white)
+
+                Text("جدول مقترح يمكنك تعديله حسب نتائج حسابك.")
+                    .foregroundColor(.gray)
+
+                ForEach(days, id: \.0) { day in
+                    HStack {
+                        Image(systemName: "calendar")
+                            .foregroundColor(.blue)
+
+                        Text(day.0)
+                            .fontWeight(.bold)
+                            .foregroundColor(.white)
+
+                        Spacer()
+
+                        Text(day.1)
+                            .foregroundColor(.gray)
+                    }
+                    .padding()
+                    .background(Color.white.opacity(0.06))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+
+                Text("راجع إحصائيات حسابك لمعرفة الأوقات التي يكون فيها جمهورك أكثر نشاطاً.")
+                    .font(.footnote)
+                    .foregroundColor(.gray)
+                    .padding(.top)
+            }
+            .padding()
+        }
+        .background(Color(red: 0.025, green: 0.035, blue: 0.07))
     }
 }
