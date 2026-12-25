@@ -1,5 +1,5 @@
 
-name: Build MGF IPA
+name: Build SHUAIB STORE IPA
 
 on:
   workflow_dispatch:
@@ -12,8 +12,8 @@ permissions:
 
 jobs:
   build:
-    name: Build MGF IPA
-    runs-on: macos-15-intel
+    name: Build SHUAIB STORE
+    runs-on: macos-15
     timeout-minutes: 45
 
     steps:
@@ -29,11 +29,11 @@ jobs:
       - name: Generate project
         run: xcodegen generate
 
-      - name: Build MGF
+      - name: Build SHUAIB STORE
         run: |
           xcodebuild \
-            -project MGF.xcodeproj \
-            -scheme MGF \
+            -project SHUAIBSTORE.xcodeproj \
+            -scheme SHUAIBSTORE \
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
@@ -43,12 +43,12 @@ jobs:
       - name: Package IPA
         run: |
           mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/MGF.app Payload/
-          zip -r MGF.ipa Payload
+          cp -R build/Build/Products/Release-iphoneos/SHUAIBSTORE.app Payload/
+          zip -r SHUAIB-STORE.ipa Payload
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: MGF-IPA
-          path: MGF.ipa
+          name: SHUAIB-STORE-IPA
+          path: SHUAIB-STORE.ipa
           if-no-files-found: error
