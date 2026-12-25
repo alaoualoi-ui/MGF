@@ -1,5 +1,5 @@
 
-name: MGF
+name: SHUAIBSTORE
 
 options:
   bundleIdPrefix: com.shuaib
@@ -8,18 +8,18 @@ settings:
   base:
     IPHONEOS_DEPLOYMENT_TARGET: "16.0"
     SWIFT_VERSION: "5.0"
-    TARGETED_DEVICE_FAMILY: "1,2"
+    TARGETED_DEVICE_FAMILY: "1"
 
 targets:
-  MGF:
+  SHUAIBSTORE:
     type: application
     platform: iOS
     sources:
       - Sources
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.shuaib.instaboost
-        INFOPLIST_KEY_CFBundleDisplayName: "SHUAIB INSTA BOOST"
+        PRODUCT_BUNDLE_IDENTIFIER: com.shuaib.store
+        INFOPLIST_KEY_CFBundleDisplayName: "SHUAIB STORE"
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"
         CODE_SIGNING_ALLOWED: NO
