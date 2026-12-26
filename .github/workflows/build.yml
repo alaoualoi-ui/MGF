@@ -13,11 +13,11 @@ permissions:
 jobs:
   build:
     name: Build SHUAIB STORE
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 45
 
     steps:
-      - name: Checkout
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Check Xcode
@@ -26,7 +26,7 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Generate project
+      - name: Generate Xcode Project
         run: xcodegen generate
 
       - name: Build SHUAIB STORE
